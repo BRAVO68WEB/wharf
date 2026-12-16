@@ -68,8 +68,9 @@ info is rejected.
 | `http://host` | off | that origin |
 | `https://host` | on | that origin |
 
-The process does not read `X-Forwarded-Proto`. An empty `public_url`
-hides pull lines in the dashboard and does not guess a host.
+When `public_url` is empty, the Bearer realm uses `X-Forwarded-Proto`
+if that header is `http` or `https`, otherwise the connection. An empty
+`public_url` hides pull lines in the dashboard and does not guess a host.
 
 ## Storage
 
