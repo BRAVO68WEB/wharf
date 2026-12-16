@@ -118,6 +118,25 @@ func Test_BearerAuth_when_MissingOrMalformedAuthorization_then_401Challenge(t *t
 	}
 }
 
+func Test_BearerAuth_when_ForwardedProtoHttps_then_RealmIsHttps(t *testing.T) {
+	signer := bearerSigner(t)
+	called := false
+	h := bearerHandler(signer, bearerProbe(&called))
+	req := httptest.NewRequest(http.MethodGet, bearerTarget, nil)
+	req.Host = "registry.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	bearerAssert(t, rec, http.StatusUnauthorized, bearerRequired)
+	want := `Bearer realm="https://registry.example.com/token",service="test-service",scope=""`
+	if got := rec.Header().Get("WWW-Authenticate"); got != want {
+		t.Fatalf("WWW-Authenticate = %q, want %q", got, want)
+	}
+	if called {
+		t.Fatal("handler ran without a token")
+	}
+}
+
 func Test_BearerAuth_when_RealmConfigured_then_ChallengeIgnoresHost(t *testing.T) {
 	signer := bearerSigner(t)
 	called := false

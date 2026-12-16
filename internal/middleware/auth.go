@@ -69,8 +69,9 @@ func AuthScopes(ctx context.Context) ([]auth.AccessEntry, bool) {
 // a challenge naming the scope to fetch. signer must not be nil.
 //
 // realm is the external origin, such as https://registry.example.com,
-// written into WWW-Authenticate. Empty uses the request scheme and
-// host, which is correct only when clients connect directly.
+// written into WWW-Authenticate. Empty uses the request host and a
+// scheme from X-Forwarded-Proto, then TLS, then http. Set public_url
+// when the proxy header cannot be trusted.
 func BearerAuth(signer *auth.Signer, service, realm string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,13 +131,33 @@ func writeUnauthorized(w http.ResponseWriter, challenge, message string) {
 // scope is empty on 401 and names the required grant on 403.
 func bearerChallenge(r *http.Request, service, scope, realm string) string {
 	if realm == "" {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		realm = scheme + "://" + r.Host
+		realm = requestScheme(r) + "://" + r.Host
 	}
 	return fmt.Sprintf("Bearer realm=\"%s/token\",service=\"%s\",scope=\"%s\"", realm, service, scope)
+}
+
+// requestScheme is the scheme a client used to reach the registry.
+// X-Forwarded-Proto wins so a TLS terminator in front of plain HTTP
+// still advertises an https token realm. Only the first value is used,
+// and anything other than http or https is ignored.
+func requestScheme(r *http.Request) string {
+	if proto := forwardedProto(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		return proto
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+func forwardedProto(header string) string {
+	proto, _, _ := strings.Cut(header, ",")
+	switch strings.ToLower(strings.TrimSpace(proto)) {
+	case "https", "http":
+		return strings.ToLower(strings.TrimSpace(proto))
+	default:
+		return ""
+	}
 }
 
 // writeAuthError writes the registry error contract (byte-compatible with the
