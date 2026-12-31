@@ -121,6 +121,7 @@ func (h *HTTPAPI) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
+	auth.InvalidateUserCredentials(user.Username)
 	audit(h.q, r, "delete_account", user.Username)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -159,6 +160,11 @@ func (h *HTTPAPI) createAccountToken(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal server error")
 		return
+	}
+	if user.IsService {
+		// Rotation revokes the previous service token. Drop any cached
+		// acceptance of that secret before the response is sent.
+		auth.InvalidateUserCredentials(user.Username)
 	}
 	audit(h.q, r, "create_token", user.Username)
 	writeJSON(w, http.StatusCreated, map[string]string{"token": plain, "username": user.Username})

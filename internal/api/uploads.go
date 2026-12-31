@@ -30,6 +30,9 @@ type UploadHandler struct {
 	store   storage.Storage
 	q       db.Querier
 	maxSize int64
+	// gate serializes PATCH, PUT, GET, and DELETE for one upload UUID so a
+	// retry cannot race the request it is retrying.
+	gate uploadGate
 }
 
 // NewUploadHandler returns the upload endpoints over blobs held in store and
@@ -88,7 +91,7 @@ func (h *UploadHandler) startUpload(w http.ResponseWriter, r *http.Request) {
 // mountBlob records a cross-repository mount: the target repository gains a
 // reference to the existing blob with no bytes moved.
 func (h *UploadHandler) mountBlob(w http.ResponseWriter, r *http.Request, name, digest string) {
-	repo, err := h.q.CreateRepository(r.Context(), name)
+	repo, err := db.EnsureRepository(r.Context(), h.q, name)
 	if err != nil {
 		WriteError(w, internalFailure())
 		return
@@ -122,7 +125,7 @@ func (h *UploadHandler) monolithic(w http.ResponseWriter, r *http.Request, name,
 		WriteError(w, StorageError(err))
 		return
 	}
-	repo, err := h.q.CreateRepository(r.Context(), name)
+	repo, err := db.EnsureRepository(r.Context(), h.q, name)
 	if err != nil {
 		WriteError(w, internalFailure())
 		return
@@ -137,7 +140,7 @@ func (h *UploadHandler) monolithic(w http.ResponseWriter, r *http.Request, name,
 // openSession starts a chunked upload: an empty spool file plus a session
 // row. The202 Location is the session URL every later chunk request targets.
 func (h *UploadHandler) openSession(w http.ResponseWriter, r *http.Request, name string) {
-	repo, err := h.q.CreateRepository(r.Context(), name)
+	repo, err := db.EnsureRepository(r.Context(), h.q, name)
 	if err != nil {
 		WriteError(w, internalFailure())
 		return

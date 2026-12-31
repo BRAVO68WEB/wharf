@@ -115,7 +115,7 @@ func (h *ManifestHandler) putManifest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	repo, err := h.q.CreateRepository(ctx, target.name)
+	repo, err := db.EnsureRepository(ctx, h.q, target.name)
 	if err != nil {
 		WriteError(w, internalFailure())
 		return

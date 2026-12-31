@@ -31,7 +31,7 @@ auth:
     private_key_path: /var/lib/registry/jwt_private.pem
     issuer: wharf
     service: registry.docker.io
-    token_ttl: 15m
+    token_ttl: 60m
   session:
     secret_env: REGISTRY_SESSION_SECRET
     ttl: 24h
@@ -97,7 +97,10 @@ path is rejected by the driver, not by this file check.
 file is created on startup: 2048-bit RSA, mode `0600`. An ECDSA key is
 rejected. `issuer` is the JWT `iss` claim. `service` is the `aud`
 claim and the `service` value Docker must send to `/token`.
-`token_ttl` is greater than zero.
+`token_ttl` is greater than zero. The shipped configs use `60m` so a
+large blob push, which can run well past fifteen minutes, does not
+401 in the middle of a PATCH. Set a shorter value only when every
+upload finishes inside it. The field stays per-deployment.
 
 `auth.session.secret_env` is the name of the variable that holds the
 dashboard session secret. That variable must be set, and the value

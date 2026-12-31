@@ -66,6 +66,16 @@ func ParseScope(raw string) (AccessEntry, error) {
 type TokenHandler struct {
 	users  db.Querier
 	signer *Signer
+	// creds caches successful verifications. Nil uses the process cache so
+	// revoke and password changes can drop entries without this handler.
+	creds *credCache
+}
+
+func (h *TokenHandler) cache() *credCache {
+	if h != nil && h.creds != nil {
+		return h.creds
+	}
+	return verifiedCreds
 }
 
 // NewTokenHandler returns the token endpoint backed by the users table.
@@ -179,27 +189,78 @@ func (h *TokenHandler) allowAnonymousPull(ctx context.Context, access []AccessEn
 
 // checkCredentials verifies username/password against the users table.
 // Unknown users and wrong passwords both return errInvalidCredentials after
-// identical bcrypt work: no user enumeration through status, body or timing.
+// bcrypt work: no user enumeration through status or body. A recently
+// verified password or access token skips bcrypt. The cache key is a hash
+// of the username and secret. Hits recheck the password hash and, for a
+// token, that the token row is still active, so a revoke or password change
+// is honored inside the cache TTL. Failures are not cached.
 func (h *TokenHandler) checkCredentials(ctx context.Context, username, password string) error {
+	cache := h.cache()
 	user, err := h.users.GetUserByUsername(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
-		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash(), []byte(password))
+		_ = cache.compareHash(ctx, dummyPasswordHash(), []byte(password))
 		return errInvalidCredentials
 	}
 	if err != nil {
 		return err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) == nil && !user.IsService {
+	key := credentialKey(username, password)
+	if hit, ok := cache.get(key); ok {
+		if hit.matches(user) {
+			switch hit.kind {
+			case credPassword:
+				if !user.IsService {
+					return nil
+				}
+			case credToken:
+				_, err := h.users.GetActiveAccessToken(ctx, db.GetActiveAccessTokenParams{
+					UserID:    user.ID,
+					TokenHash: hit.tokenHash,
+				})
+				if err == nil {
+					return nil
+				}
+				if errors.Is(err, sql.ErrNoRows) {
+					cache.delete(key)
+					return errInvalidCredentials
+				}
+				return err
+			}
+		}
+		cache.delete(key)
+	}
+	cmpErr := cache.compareHash(ctx, []byte(user.PasswordHash), []byte(password))
+	if errors.Is(cmpErr, context.Canceled) || errors.Is(cmpErr, context.DeadlineExceeded) {
+		return cmpErr
+	}
+	if cmpErr == nil && !user.IsService {
+		cache.store(key, credHit{
+			username:     user.Username,
+			userID:       user.ID,
+			passwordHash: user.PasswordHash,
+			kind:         credPassword,
+		})
 		return nil
 	}
+	tokenHash := HashAccessToken(password)
 	_, err = h.users.GetActiveAccessToken(ctx, db.GetActiveAccessTokenParams{
 		UserID:    user.ID,
-		TokenHash: HashAccessToken(password),
+		TokenHash: tokenHash,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return errInvalidCredentials
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	cache.store(key, credHit{
+		username:     user.Username,
+		userID:       user.ID,
+		passwordHash: user.PasswordHash,
+		tokenHash:    tokenHash,
+		kind:         credToken,
+	})
+	return nil
 }
 
 // writeToken writes the token response contract of the token auth spec:

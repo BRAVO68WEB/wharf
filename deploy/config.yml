@@ -31,7 +31,10 @@ auth:
     private_key_path: /var/lib/registry/jwt_private.pem
     issuer: wharf
     service: registry.docker.io
-    token_ttl: 15m
+    # Long enough that a multi-hundred-MB push does not lose its bearer
+    # token mid-PATCH. Shorter values are still accepted; keep this above
+    # the longest upload you expect.
+    token_ttl: 60m
   session:
     secret_env: REGISTRY_SESSION_SECRET
     ttl: 24h

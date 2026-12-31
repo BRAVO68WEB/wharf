@@ -1,11 +1,23 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
 	"time"
 )
+
+// createCounter counts CreateRepository calls and forwards every other query.
+type createCounter struct {
+	Querier
+	creates int
+}
+
+func (c *createCounter) CreateRepository(ctx context.Context, name string) (Repository, error) {
+	c.creates++
+	return c.Querier.CreateRepository(ctx, name)
+}
 
 // TestQueries_RepositoryRoundtrip: Given a migrated database, When a repo is
 // inserted through the generated query and read back, Then the stored row
@@ -69,6 +81,49 @@ func TestQueries_RepositoryRoundtrip(t *testing.T) {
 
 	if _, err := q.GetRepositoryByName(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetRepositoryByName(missing) = %v, want sql.ErrNoRows", err)
+	}
+}
+
+func TestEnsureRepository_existingIsRead(t *testing.T) {
+	q := New(newTestDB(t))
+	ctx := t.Context()
+	created, err := q.CreateRepository(ctx, "library/nginx")
+	if err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+	if _, err := q.SetRepositoryPublished(ctx, SetRepositoryPublishedParams{Published: true, Name: "library/nginx"}); err != nil {
+		t.Fatal(err)
+	}
+	spy := &createCounter{Querier: q}
+	got, err := EnsureRepository(ctx, spy, "library/nginx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spy.creates != 0 {
+		t.Fatalf("CreateRepository calls = %d, want 0", spy.creates)
+	}
+	if got.ID != created.ID || !got.Published {
+		t.Fatalf("EnsureRepository = %+v, want id %d still published", got, created.ID)
+	}
+}
+
+func TestEnsureRepository_insertsOnMiss(t *testing.T) {
+	q := New(newTestDB(t))
+	ctx := t.Context()
+	spy := &createCounter{Querier: q}
+	got, err := EnsureRepository(ctx, spy, "library/alpine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spy.creates != 1 || got.ID == 0 || got.Name != "library/alpine" || got.Published {
+		t.Fatalf("EnsureRepository = %+v, creates %d", got, spy.creates)
+	}
+	again, err := EnsureRepository(ctx, spy, "library/alpine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spy.creates != 1 || again.ID != got.ID {
+		t.Fatalf("second EnsureRepository id %d creates %d, want id %d and no insert", again.ID, spy.creates, got.ID)
 	}
 }
 

@@ -87,6 +87,7 @@ func (h *HTTPAPI) revokeMyToken(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not found")
 		return
 	}
+	auth.InvalidateUserCredentials(user.Username)
 	audit(h.q, r, "revoke_token", user.Username)
 	w.WriteHeader(http.StatusNoContent)
 }
