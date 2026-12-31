@@ -37,11 +37,12 @@ func (h *UploadHandler) statusUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchUpload appends one chunk to the spool file. With a Content-Range the
-// chunk must continue exactly at the current end. A range already fully
-// received is an idempotent retry and writes nothing. Anything else is
-// refused with 416 and the session stays resumable. Without a range the
-// chunk appends at the committed end, after a torn tail from an interrupted
-// write is discarded.
+// chunk must continue exactly at the current end. A range that ends on the
+// last committed byte is an idempotent retry and writes nothing. A range
+// that starts past the offset, or that ends before it, is out of order:
+// 416, and the session stays resumable. Without a range the chunk appends
+// at the committed end, after a torn tail from an interrupted write is
+// discarded.
 func (h *UploadHandler) patchUpload(w http.ResponseWriter, r *http.Request) {
 	h.appendChunk(w, r, false)
 }
@@ -166,13 +167,16 @@ func (h *UploadHandler) commit(w http.ResponseWriter, r *http.Request, name stri
 
 // appendToSpool writes one chunk at the session's committed end and returns
 // the new end plus how many bytes of this request landed in the spool.
-// A Content-Range that is already fully inside the committed prefix is an
-// idempotent retry and writes nothing. A range that does not continue at
-// the end fails with errChunkRange and leaves the session untouched. A
-// missing range appends at the committed end, after any torn tail from an
-// interrupted write has been discarded. On a short write the file is
-// truncated back to the committed end so the retry does not duplicate those
-// bytes.
+// A Content-Range is an idempotent retry only when it ends on the last
+// committed byte (a repeat of the upload so far, or of the chunk that
+// reached it) and then writes nothing. A range that ends earlier is an
+// out-of-order rewind: the conformance suite resends an earlier chunk
+// after later chunks have landed, and that must be 416. A range that does
+// not start at the committed end also fails with errChunkRange and leaves
+// the session untouched. A missing range appends at the committed end,
+// after any torn tail from an interrupted write has been discarded. On a
+// short write the file is truncated back to the committed end so the retry
+// does not duplicate those bytes.
 func (h *UploadHandler) appendToSpool(r *http.Request, sess db.Upload, body io.Reader) (int64, int64, error) {
 	var cr contentRange
 	hasRange := false
@@ -183,7 +187,9 @@ func (h *UploadHandler) appendToSpool(r *http.Request, sess db.Upload, body io.R
 		}
 		cr = parsed
 		hasRange = true
-		if cr.hasEnd && cr.end < sess.Offset {
+		// end is inclusive, so end+1 == offset means the range finishes on
+		// the last committed byte. A shorter range is a rewind, not a retry.
+		if cr.hasEnd && sess.Offset > 0 && cr.end+1 == sess.Offset && cr.start < sess.Offset {
 			if err := repairSpool(sess.TempPath, sess.Offset); err != nil {
 				return sess.Offset, 0, err
 			}

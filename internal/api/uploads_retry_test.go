@@ -147,6 +147,100 @@ func Test_UploadChunked_when_RangeRetried_then_NoDuplicateBytes(t *testing.T) {
 	}
 }
 
+// The conformance suite skips ahead, then later resends an earlier chunk
+// after a subsequent chunk has been committed. Both are 416. A retry that
+// ends on the last committed byte stays idempotent.
+func Test_UploadChunked_when_OutOfOrderReplay_then_RangeNotSatisfiable(t *testing.T) {
+	h, q, _ := uploadTestRouter(t)
+	loc := uploadTestSession(t, h)
+
+	rec := uploadTestBody(t, h, http.MethodPatch, loc, "EFGH", map[string]string{"Content-Range": "4-7"})
+	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("skip-ahead = %d, want 416 (body %s)", rec.Code, rec.Body.String())
+	}
+	assertHeader(t, rec.Header(), "Range", "0-0")
+
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "ABCD", map[string]string{"Content-Range": "0-3"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("first chunk = %d, want 202 (body %s)", rec.Code, rec.Body.String())
+	}
+
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "IJKL", map[string]string{"Content-Range": "8-11"})
+	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("gap = %d, want 416 (body %s)", rec.Code, rec.Body.String())
+	}
+	assertHeader(t, rec.Header(), "Range", "0-3")
+
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "EFGH", map[string]string{"Content-Range": "4-7"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("second chunk = %d, want 202 (body %s)", rec.Code, rec.Body.String())
+	}
+
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "ABCD", map[string]string{"Content-Range": "0-3"})
+	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("prefix replay = %d, want 416 (body %s)", rec.Code, rec.Body.String())
+	}
+	assertHeader(t, rec.Header(), "Range", "0-7")
+
+	status := serve(t, h, http.MethodGet, loc, nil)
+	if status.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", status.Code)
+	}
+	assertHeader(t, status.Header(), "Range", "0-7")
+	sess := sessionUpload(t, q, loc)
+	data, err := os.ReadFile(sess.TempPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "ABCDEFGH" || sess.Offset != 8 {
+		t.Fatalf("spool %q offset %d, want ABCDEFGH at 8", data, sess.Offset)
+	}
+
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "IJKL", map[string]string{"Content-Range": "8-11"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("third chunk = %d, want 202 (body %s)", rec.Code, rec.Body.String())
+	}
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "IJKL", map[string]string{"Content-Range": "8-11"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("last-chunk retry = %d, want 202 (body %s)", rec.Code, rec.Body.String())
+	}
+	rec = uploadTestBody(t, h, http.MethodPatch, loc, "ABCDEFGHIJKL", map[string]string{"Content-Range": "0-11"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("full-range retry = %d, want 202 (body %s)", rec.Code, rec.Body.String())
+	}
+	assertHeader(t, rec.Header(), "Range", "0-11")
+	sess = sessionUpload(t, q, loc)
+	data, err = os.ReadFile(sess.TempPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "ABCDEFGHIJKL" || sess.Offset != 12 {
+		t.Fatalf("spool %q offset %d, want ABCDEFGHIJKL at 12", data, sess.Offset)
+	}
+}
+
+func Test_UploadChunked_when_PutChunkOutOfOrder_then_RangeNotSatisfiable(t *testing.T) {
+	h, _, _ := uploadTestRouter(t)
+	loc := uploadTestSession(t, h)
+	rec := uploadTestBody(t, h, http.MethodPatch, loc, "ABCD", map[string]string{"Content-Range": "0-3"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("patch = %d, want 202 (body %s)", rec.Code, rec.Body.String())
+	}
+	body := []byte("ABCDEFGH")
+	rec = uploadTestBody(t, h, http.MethodPut, loc+"?digest="+digestOf(body), "EFGH", map[string]string{"Content-Range": "8-11"})
+	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("put = %d, want 416 (body %s)", rec.Code, rec.Body.String())
+	}
+	assertHeader(t, rec.Header(), "Range", "0-3")
+	requireCode(t, serve(t, h, http.MethodGet, "/v2/test/blobs/"+digestOf(body), nil),
+		http.StatusNotFound, "BLOB_UNKNOWN")
+	status := serve(t, h, http.MethodGet, loc, nil)
+	if status.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", status.Code)
+	}
+	assertHeader(t, status.Header(), "Range", "0-3")
+}
+
 func Test_UploadChunked_when_RangeLengthMismatch_then_SpoolUnchanged(t *testing.T) {
 	h, q, _ := uploadTestRouter(t)
 	loc := uploadTestSession(t, h)
