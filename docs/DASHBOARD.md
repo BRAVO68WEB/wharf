@@ -24,14 +24,18 @@ follows the system theme.
 
 ## Repositories
 
-Search matches a substring of the name. A row shows tags, size, and
-the newest tag. **Publish** and **Unpublish** are on that row for a
-signed-in user. What publish changes for `docker pull` is in
-[Registry](REGISTRY.md).
+Search matches a substring of the name. A row shows tags, pulls, size,
+and the newest tag. Pulls are the total manifest fetches, with the last
+30 days on a second line when that window is non-zero. **Publish** and
+**Unpublish** are on that row for a signed-in user. What publish changes
+for `docker pull` is in [Registry](REGISTRY.md).
 
-Open a repository for its tags. Open a tag for the manifest, the layer
-digests, and each history command in full. Retag copies that manifest
-onto another tag, in this repository or another. The source tag stays.
+Open a repository for its pull counts, egress, a 30-day chart, and its
+tags. Each tag shows how many times it was pulled by name. A digest
+fetch, including the child manifest of a multi-arch index, counts in the
+total and not on a tag. Open a tag for the manifest, the layer digests,
+and each history command in full. Retag copies that manifest onto
+another tag, in this repository or another. The source tag stays.
 
 **Delete tag** removes that name. The manifest stays, including when
 it was the last tag. **Delete manifest** removes the manifest and

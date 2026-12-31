@@ -42,11 +42,27 @@ push and on pull requests. The binary under test is built with
 `go build`. It does not embed the dashboard. The MinIO backend and
 `e2e-docker.sh` stay manual. None of these are part of `make test`.
 
+## Pull backfill
+
+`wharf backfill-analytics` reads Wharf access logs and folds them into
+the daily pull and egress rollups. `--file -` reads stdin. A second run
+skips request ids it has already applied. `--dry-run` prints the summary
+and writes nothing. Repositories named in the log that are not in the
+database are reported and skipped.
+
+```bash
+wharf backfill-analytics --config config.yml --file /var/log/wharf.log
+wharf backfill-analytics --config config.yml --file - --dry-run < wharf.log
+```
+
+The same config file the registry uses supplies the database path.
+
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `cmd/wharf` | Process startup |
+| `cmd/wharf` | Process startup and `backfill-analytics` |
+| `internal/analytics` | Pull and egress rollups |
 | `internal/api` | `/v2` |
 | `internal/auth` | Bearer tokens and dashboard sessions |
 | `internal/dashboard` | `/dashboard/api` |

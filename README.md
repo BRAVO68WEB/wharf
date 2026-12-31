@@ -14,8 +14,8 @@ layer by pointing at that digest.
 
 - Push and pull: chunked uploads, cross-repository mounts, range
   requests, and referrers
-- Dashboard for repositories, tags, manifests, layer history, retag,
-  and delete
+- Dashboard for repositories, tags, manifests, layer history, pull
+  counts, egress, retag, and delete
 - Publish a repository so `docker pull` works without a login
 - Password login, personal access tokens, and service-account tokens
 - Garbage collection from the dashboard or on a timer

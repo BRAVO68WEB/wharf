@@ -73,9 +73,11 @@ State-changing dashboard routes need a session cookie and
 | GET | `/dashboard/api/session` | signed in |
 | POST | `/dashboard/api/logout` | signed in. `204`. |
 | GET | `/dashboard/api/public/repos` | anyone. Published repositories. |
+| GET | `/dashboard/api/public/repo/<name>/analytics` | anyone. Published repositories only. `404` otherwise. |
 | GET | `/dashboard/api/repos` | signed in |
 | POST | `/dashboard/api/repos/publish` | signed in. Body `{"name","published"}`. |
 | GET | `/dashboard/api/repo/<name>` | signed in. Tag list. |
+| GET | `/dashboard/api/repo/<name>/analytics` | signed in. Pulls and egress. |
 | GET | `/dashboard/api/repo/<name>/manifests/<digest>` | signed in |
 | DELETE | `/dashboard/api/repo/<name>/tags/<tag>` | signed in. `204`. |
 | DELETE | `/dashboard/api/repo/<name>/manifests/<digest>` | signed in. `204`. |

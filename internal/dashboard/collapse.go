@@ -28,10 +28,11 @@ func CollapseRepoName(next http.Handler) http.Handler {
 	})
 }
 
-// collapseRepoPath rewrites "/{name}", "/{name}/tags/{tag}" and
-// "/{name}/manifests/{ref}" so the name is one escaped segment. The name
-// boundary is the LAST "/tags/" or "/manifests/" substring — the same cut
-// internal/api uses — without one the whole remainder is the name.
+// collapseRepoPath rewrites "/{name}", "/{name}/tags/{tag}",
+// "/{name}/manifests/{ref}" and "/{name}/analytics" so the name is one
+// escaped segment. The name boundary is the LAST "/tags/", "/manifests/",
+// or a trailing "/analytics" — the same cut internal/api uses for the
+// first two — without one the whole remainder is the name.
 //
 // Ambiguity left open: a repository whose own name contains a "/tags/" or
 // "/manifests/" segment ("acme/tags/prod") collides with the tag/manifest
@@ -48,6 +49,13 @@ func collapseRepoPath(path string) (string, bool) {
 	cut := strings.LastIndex(rest, "/manifests/")
 	if t := strings.LastIndex(rest, "/tags/"); t > cut {
 		cut = t
+	}
+	// /analytics is its own route, not a tag named "analytics". Only cut
+	// there when the path has no /tags/ or /manifests/ operation, so
+	// /{name}/tags/analytics still routes as a tag.
+	const analyticsSuffix = "/analytics"
+	if cut < 0 && strings.HasSuffix(rest, analyticsSuffix) {
+		cut = len(rest) - len(analyticsSuffix)
 	}
 	if cut < 0 {
 		return "/" + url.PathEscape(rest), true

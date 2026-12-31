@@ -101,3 +101,36 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
 CREATE INDEX IF NOT EXISTS idx_access_tokens_user ON access_tokens (user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log (target, id);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log (created_at);
+
+-- Daily pull and egress rollups. day is UTC midnight as unix seconds.
+-- pulls = tag_pulls + digest_pulls. A blob download adds egress_bytes only.
+-- Tag and digest manifest fetches stay apart so a multi-arch pull (index by
+-- tag, then child manifests by digest) is not collapsed into one count.
+CREATE TABLE IF NOT EXISTS repo_analytics_daily (
+    repo_id      INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+    day          INTEGER NOT NULL,
+    pulls        INTEGER NOT NULL DEFAULT 0,
+    tag_pulls    INTEGER NOT NULL DEFAULT 0,
+    digest_pulls INTEGER NOT NULL DEFAULT 0,
+    egress_bytes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (repo_id, day)
+);
+
+-- Per-tag pull counts. Digest-only fetches do not land here.
+CREATE TABLE IF NOT EXISTS tag_analytics_daily (
+    repo_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+    tag     TEXT    NOT NULL,
+    day     INTEGER NOT NULL,
+    pulls   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (repo_id, tag, day)
+);
+
+-- Request ids already applied to the rollups. Live flushes and log backfill
+-- share this watermark, so an overlapping export cannot double-count.
+CREATE TABLE IF NOT EXISTS analytics_seen (
+    request_id TEXT    PRIMARY KEY,
+    seen_at    INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE INDEX IF NOT EXISTS idx_repo_analytics_day ON repo_analytics_daily (day);
+CREATE INDEX IF NOT EXISTS idx_tag_analytics_repo_tag ON tag_analytics_daily (repo_id, tag);

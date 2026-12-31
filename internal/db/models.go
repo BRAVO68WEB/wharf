@@ -17,6 +17,11 @@ type AccessToken struct {
 	RevokedAt sql.NullInt64
 }
 
+type AnalyticsSeen struct {
+	RequestID string
+	SeenAt    int64
+}
+
 type AuditLog struct {
 	ID        int64
 	Action    string
@@ -47,6 +52,15 @@ type Manifest struct {
 	CreatedAt int64
 }
 
+type RepoAnalyticsDaily struct {
+	RepoID      int64
+	Day         int64
+	Pulls       int64
+	TagPulls    int64
+	DigestPulls int64
+	EgressBytes int64
+}
+
 type Repository struct {
 	ID        int64
 	Name      string
@@ -65,6 +79,13 @@ type Tag struct {
 	Name           string
 	ManifestDigest string
 	UpdatedAt      int64
+}
+
+type TagAnalyticsDaily struct {
+	RepoID int64
+	Tag    string
+	Day    int64
+	Pulls  int64
 }
 
 type Upload struct {

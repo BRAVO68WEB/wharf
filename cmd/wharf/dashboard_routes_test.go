@@ -107,6 +107,15 @@ func TestDashboardRoutes_publicReposAndPullNeedNoSession(t *testing.T) {
 	if strings.Contains(still.Body.String(), "hidden") {
 		t.Fatalf("unauthenticated publish stuck: %s", still.Body.String())
 	}
+	if routeGet(t, h, "/dashboard/api/repo/shown/analytics").Code != http.StatusUnauthorized {
+		t.Fatal("repository analytics was reachable without a session")
+	}
+	if code := routeGet(t, h, "/dashboard/api/public/repo/shown/analytics").Code; code != http.StatusOK {
+		t.Fatalf("published analytics = %d", code)
+	}
+	if code := routeGet(t, h, "/dashboard/api/public/repo/hidden/analytics").Code; code != http.StatusNotFound {
+		t.Fatalf("unpublished analytics = %d", code)
+	}
 
 	pull := routeGet(t, h, "/token?service=registry.docker.io&scope=repository:shown:pull")
 	if pull.Code != http.StatusOK || !strings.Contains(pull.Body.String(), `"token"`) {
@@ -149,7 +158,7 @@ func testMux(t *testing.T) (http.Handler, db.Querier) {
 		},
 		GC: config.GCConfig{BatchSize: 8},
 	}
-	h, err := newMux(t.Context(), api.NewHealth(sqlDB, store), store, sqlDB, cfg)
+	h, err := newMux(t.Context(), api.NewHealth(sqlDB, store), store, sqlDB, cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
