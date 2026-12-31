@@ -44,7 +44,7 @@ auth:
     private_key_path: ./deploy/jwt_private.pem
     issuer: wharf
     service: registry.docker.io
-    token_ttl: 15m
+    token_ttl: 60m
   session:
     # Name of the env var holding the session signing secret.
     secret_env: REGISTRY_SESSION_SECRET

@@ -97,8 +97,8 @@ func TestLoad_ValidConfig(t *testing.T) {
 	if cfg.Database.Path != "/var/lib/wharf/registry.db" {
 		t.Errorf("Database.Path = %q, want /var/lib/wharf/registry.db", cfg.Database.Path)
 	}
-	if cfg.Auth.JWT.TokenTTL.Duration() != 15*time.Minute {
-		t.Errorf("Auth.JWT.TokenTTL = %v, want 15m", cfg.Auth.JWT.TokenTTL.Duration())
+	if cfg.Auth.JWT.TokenTTL.Duration() != 60*time.Minute {
+		t.Errorf("Auth.JWT.TokenTTL = %v, want 60m", cfg.Auth.JWT.TokenTTL.Duration())
 	}
 	if cfg.Auth.Session.TTL.Duration() != 24*time.Hour {
 		t.Errorf("Auth.Session.TTL = %v, want 24h", cfg.Auth.Session.TTL.Duration())
@@ -298,5 +298,22 @@ func TestLoad_InvalidConfigExitsOne(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "storage.type") {
 		t.Errorf("stderr = %q, want it to contain storage.type", stderr.String())
+	}
+}
+
+func TestShippedConfigs_tokenTTLCoversLongPush(t *testing.T) {
+	t.Setenv("REGISTRY_SESSION_SECRET", "test-session-secret-32bytes-long")
+	for _, rel := range []string{
+		filepath.Join("..", "..", "deploy", "config.yml"),
+		filepath.Join("..", "..", "deploy", "config.compose.yml"),
+		filepath.Join("..", "..", "testdata", "config.yml"),
+	} {
+		cfg, err := Load(rel)
+		if err != nil {
+			t.Fatalf("Load(%s): %v", rel, err)
+		}
+		if cfg.Auth.JWT.TokenTTL.Duration() != time.Hour {
+			t.Errorf("%s token_ttl = %s, want 60m", rel, cfg.Auth.JWT.TokenTTL.Duration())
+		}
 	}
 }

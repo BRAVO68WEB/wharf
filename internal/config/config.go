@@ -168,7 +168,8 @@ type JWTConfig struct {
 	Issuer string `yaml:"issuer"`
 	// Service is the JWT "aud" claim expected by Docker clients.
 	Service string `yaml:"service"`
-	// TokenTTL is how long issued tokens stay valid.
+	// TokenTTL is how long issued tokens stay valid. Shipped configs use
+	// 60m so a large blob push does not outlive the bearer token.
 	TokenTTL Duration `yaml:"token_ttl"`
 }
 

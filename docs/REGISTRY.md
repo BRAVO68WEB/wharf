@@ -40,6 +40,10 @@ docker pull localhost:5000/library/alpine:latest
 A push creates the repository if it is missing. A new repository is
 unpublished. A later push does not change that.
 
+The bearer token from `/token` has to outlive the push. The shipped
+`auth.jwt.token_ttl` is `60m` for that reason. A push longer than the
+TTL gets `401` on the next PATCH.
+
 ## Publish
 
 Signed-in users see every repository. Signed-out visitors see
