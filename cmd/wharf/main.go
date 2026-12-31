@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/BRAVO68WEB/wharf/internal/analytics"
 	"github.com/BRAVO68WEB/wharf/internal/api"
 	"github.com/BRAVO68WEB/wharf/internal/auth"
 	"github.com/BRAVO68WEB/wharf/internal/config"
@@ -57,6 +58,9 @@ func logLevel(level string) slog.Level {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "backfill-analytics" {
+		return runBackfill(args[1:], os.Stdout)
+	}
 	fs := flag.NewFlagSet("wharf", flag.ContinueOnError)
 	configPath := fs.String("config", "", "path to configuration file (required)")
 	addr := fs.String("addr", "", "HTTP listen address (overrides server.port from config)")
@@ -93,6 +97,16 @@ func run(args []string) error {
 	}
 	defer sqlDB.Close()
 
+	// The batcher is closed before the database so the final flush still
+	// has a connection. Record never writes SQLite on the request path.
+	pulls := analytics.NewBatcher(sqlDB)
+	pulls.Start()
+	defer func() {
+		if err := pulls.Close(); err != nil {
+			slog.Error("analytics flush on shutdown failed", "err", err)
+		}
+	}()
+
 	if err := seedAdminUser(ctx, db.New(sqlDB)); err != nil {
 		return err
 	}
@@ -103,7 +117,7 @@ func run(args []string) error {
 	}
 
 	health := api.NewHealth(sqlDB, store)
-	handler, err := newMux(ctx, health, store, sqlDB, cfg)
+	handler, err := newMux(ctx, health, store, sqlDB, cfg, pulls)
 	if err != nil {
 		return err
 	}
@@ -132,7 +146,7 @@ func run(args []string) error {
 // middleware.CSRF's context slot, then CSRF enforces it. Login stays outside
 // the group: it is the request that creates a session and cannot carry its
 // CSRF token yet. GET /dashboard/login is a client route served by the SPA.
-func newMux(ctx context.Context, health *api.Health, store storage.Storage, sqlDB *sql.DB, cfg *config.Config) (http.Handler, error) {
+func newMux(ctx context.Context, health *api.Health, store storage.Storage, sqlDB *sql.DB, cfg *config.Config, pulls *analytics.Batcher) (http.Handler, error) {
 	q := db.New(sqlDB)
 	created, err := auth.EnsureRSAPrivateKey(cfg.Auth.JWT.PrivateKeyPath)
 	if err != nil {
@@ -210,7 +224,13 @@ func newMux(ctx context.Context, health *api.Health, store storage.Storage, sqlD
 	})
 	root.NotFound(v2.ServeHTTP)
 
-	return middleware.RequestLogger(nil, middleware.SecurityHeaders(root)), nil
+	// The logger runs first so the request id is on the context before the
+	// analytics middleware reads it. The middleware only appends to memory.
+	var handler http.Handler = middleware.SecurityHeaders(root)
+	if pulls != nil {
+		handler = pulls.Middleware(handler)
+	}
+	return middleware.RequestLogger(nil, handler), nil
 }
 
 // initDB opens the metadata database and applies pending migrations.

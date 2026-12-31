@@ -87,12 +87,15 @@ func boolStr(v int64) string {
 // must also exist in schema.sql and in the migration chain.
 var wantedTables = []string{
 	"access_tokens",
+	"analytics_seen",
 	"audit_log",
 	"blob_metadata",
 	"blob_refs",
 	"manifests",
+	"repo_analytics_daily",
 	"repositories",
 	"sessions",
+	"tag_analytics_daily",
 	"tags",
 	"uploads",
 	"users",

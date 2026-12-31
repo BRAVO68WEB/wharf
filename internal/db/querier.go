@@ -13,6 +13,8 @@ type Querier interface {
 	// (cross-repo mounts add edges without re-uploading); blob_metadata is the
 	// global registry-wide blob record GC sweeps against.
 	AddBlobRef(ctx context.Context, arg AddBlobRefParams) error
+	AddRepoAnalyticsDaily(ctx context.Context, arg AddRepoAnalyticsDailyParams) error
+	AddTagAnalyticsDaily(ctx context.Context, arg AddTagAnalyticsDailyParams) error
 	CountAdmins(ctx context.Context) (int64, error)
 	CountAuditEntries(ctx context.Context) (int64, error)
 	CountBlobMetadata(ctx context.Context) (int64, error)
@@ -71,6 +73,10 @@ type Querier interface {
 	GetUpload(ctx context.Context, uuid string) (Upload, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
 	GetUserByUsername(ctx context.Context, username string) (User, error)
+	// Pull and egress rollups. day is UTC midnight as unix seconds.
+	// The seen-request insert is the idempotency watermark: ON CONFLICT DO
+	// NOTHING returns no row, and the caller skips the counters.
+	InsertAnalyticsSeen(ctx context.Context, requestID string) (string, error)
 	// Audit log queries. Every mutating dashboard/registry action lands here.
 	// Keyset pagination walks id descending (newest first).
 	InsertAuditEntry(ctx context.Context, arg InsertAuditEntryParams) error
@@ -87,6 +93,7 @@ type Querier interface {
 	ListManifestDigests(ctx context.Context) ([]string, error)
 	ListManifestsByRepo(ctx context.Context, repoID int64) ([]Manifest, error)
 	ListPublishedRepositories(ctx context.Context, arg ListPublishedRepositoriesParams) ([]ListPublishedRepositoriesRow, error)
+	ListRepoAnalyticsDaily(ctx context.Context, arg ListRepoAnalyticsDailyParams) ([]ListRepoAnalyticsDailyRow, error)
 	ListReposForBlob(ctx context.Context, digest string) ([]int64, error)
 	ListRepositories(ctx context.Context, arg ListRepositoriesParams) ([]Repository, error)
 	ListRepositoriesFromStart(ctx context.Context, limit int64) ([]Repository, error)
@@ -97,6 +104,11 @@ type Querier interface {
 	// which escapes `%`/`_`/`\` in the operator's search text so the box matches
 	// substrings literally. An empty search becomes the pattern '%'.
 	ListRepositoriesWithStats(ctx context.Context, arg ListRepositoriesWithStatsParams) ([]ListRepositoriesWithStatsRow, error)
+	// Catalog totals. Repositories with no rollup rows are absent; callers
+	// treat a missing id as zero. pulls_30d is the sum of days on or after
+	// since, which the dashboard sets to the start of the 30-day window.
+	ListRepositoryPullStats(ctx context.Context, since int64) ([]ListRepositoryPullStatsRow, error)
+	ListTagPullTotals(ctx context.Context, repoID int64) ([]ListTagPullTotalsRow, error)
 	ListTagsByRepo(ctx context.Context, arg ListTagsByRepoParams) ([]Tag, error)
 	ListTagsByRepoFromStart(ctx context.Context, arg ListTagsByRepoFromStartParams) ([]Tag, error)
 	ListTagsPointingToManifest(ctx context.Context, arg ListTagsPointingToManifestParams) ([]Tag, error)
@@ -108,6 +120,7 @@ type Querier interface {
 	// an upsert here (plan task 20).
 	SetTag(ctx context.Context, arg SetTagParams) error
 	SetUserAdmin(ctx context.Context, arg SetUserAdminParams) error
+	SumRepoAnalyticsSince(ctx context.Context, arg SumRepoAnalyticsSinceParams) (SumRepoAnalyticsSinceRow, error)
 	UpdateUploadProgress(ctx context.Context, arg UpdateUploadProgressParams) error
 	UpsertBlobMetadata(ctx context.Context, arg UpsertBlobMetadataParams) error
 	// Manifest queries. Manifests are scoped per repository; the same digest may

@@ -33,6 +33,9 @@ type HTTPAPI struct {
 	// gcEvery is the scheduled collection interval. Zero means off.
 	gcEvery time.Duration
 	gcLast  atomic.Int64
+	// now is the clock for analytics windows. Tests pin it; production
+	// leaves it nil and clock() uses the wall clock.
+	now func() time.Time
 }
 
 // NewHTTPAPI returns the dashboard JSON API. lock is the same quiesce lock
@@ -91,6 +94,7 @@ func (h *HTTPAPI) Mount(r chi.Router) {
 	// needs the /tags/ and /manifests/ boundaries, which this tree keeps.
 	repos := chi.NewRouter()
 	repos.Get("/{name}", h.listTags)
+	repos.Get("/{name}/analytics", h.repoAnalytics)
 	repos.Get("/{name}/manifests/{digest}", h.showManifest)
 	repos.Delete("/{name}/tags/{tag}", h.deleteTag)
 	repos.Delete("/{name}/manifests/{digest}", h.deleteManifest)
@@ -102,6 +106,11 @@ func (h *HTTPAPI) Mount(r chi.Router) {
 // repositories an operator has published.
 func (h *HTTPAPI) MountPublic(r chi.Router) {
 	r.Get("/api/public/repos", h.listPublicRepos)
+	// Published repositories only. An unpublished name is a 404, matching
+	// the public catalog, which never lists it.
+	repos := chi.NewRouter()
+	repos.Get("/{name}/analytics", h.repoAnalyticsPublic)
+	r.Mount("/api/public/repo", CollapseRepoName(repos))
 }
 
 type repoJSON struct {
@@ -114,6 +123,8 @@ type repoJSON struct {
 	Published     bool      `json:"published"`
 	LatestTag     string    `json:"latestTag,omitempty"`
 	PullHost      string    `json:"pullHost,omitempty"`
+	Pulls         int64     `json:"pulls"`
+	Pulls30d      int64     `json:"pulls30d"`
 }
 
 type repoListJSON struct {
@@ -129,6 +140,12 @@ func (h *HTTPAPI) listRepos(w http.ResponseWriter, r *http.Request) {
 	search, page := parseRepoQuery(r)
 	pattern := repoSearchPattern(search)
 	ctx := r.Context()
+
+	stats, err := h.pullStats(ctx, h.clock())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
 
 	var mounted *repoJSON
 	skipMounted := false
@@ -150,6 +167,7 @@ func (h *HTTPAPI) listRepos(w http.ResponseWriter, r *http.Request) {
 		}
 		item := repoFromCatalog(row.Name, row.TagCount, row.ManifestCount, size, row.UpdatedAt, digest, row.Published)
 		h.attachPull(&item, tag)
+		applyPulls(&item, stats, row.ID)
 		mounted = &item
 		// The mounted repository is the first row of this same ordering, so
 		// the index skips one slot when the filter would have included it.
@@ -197,6 +215,7 @@ func (h *HTTPAPI) listRepos(w http.ResponseWriter, r *http.Request) {
 		}
 		row := repoFromCatalog(item.Name, item.TagCount, item.ManifestCount, size, item.UpdatedAt, digest, item.Published)
 		h.attachPull(&row, tag)
+		applyPulls(&row, stats, item.ID)
 		repos = append(repos, row)
 	}
 
@@ -227,6 +246,12 @@ func (h *HTTPAPI) listPublicRepos(w http.ResponseWriter, r *http.Request) {
 	pattern := repoSearchPattern(search)
 	ctx := r.Context()
 
+	stats, err := h.pullStats(ctx, h.clock())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+
 	total, err := h.q.CountPublishedRepositories(ctx, pattern)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal server error")
@@ -255,6 +280,7 @@ func (h *HTTPAPI) listPublicRepos(w http.ResponseWriter, r *http.Request) {
 		}
 		row := repoFromCatalog(item.Name, item.TagCount, item.ManifestCount, size, item.UpdatedAt, digest, true)
 		h.attachPull(&row, tag)
+		applyPulls(&row, stats, item.ID)
 		repos = append(repos, row)
 	}
 	writeJSON(w, http.StatusOK, repoListJSON{
@@ -384,6 +410,13 @@ func (h *HTTPAPI) attachPull(item *repoJSON, tag string) {
 	item.PullHost = h.pullHost
 }
 
+func applyPulls(item *repoJSON, stats map[int64]pullStat, id int64) {
+	if s, ok := stats[id]; ok {
+		item.Pulls = s.Pulls
+		item.Pulls30d = s.Pulls30d
+	}
+}
+
 // maxTagRows bounds one repository's tag list. The registry /tags/list
 // endpoint is the bulk surface.
 const maxTagRows = 500
@@ -393,6 +426,7 @@ type tagJSON struct {
 	Digest    string    `json:"digest"`
 	Size      int64     `json:"size"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Pulls     int64     `json:"pulls"`
 }
 
 type tagListJSON struct {
@@ -425,6 +459,16 @@ func (h *HTTPAPI) listTags(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
+	tagPulls, err := h.q.ListTagPullTotals(ctx, repo.ID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	pullsByTag := make(map[string]int64, len(tagPulls))
+	for _, row := range tagPulls {
+		pullsByTag[row.Tag] = row.Pulls
+	}
+
 	tags := make([]tagJSON, 0, len(rows))
 	sizes := make(map[string]int64, len(rows))
 	for _, row := range rows {
@@ -450,6 +494,7 @@ func (h *HTTPAPI) listTags(w http.ResponseWriter, r *http.Request) {
 			Digest:    row.ManifestDigest,
 			Size:      size,
 			UpdatedAt: time.Unix(row.UpdatedAt, 0).UTC(),
+			Pulls:     pullsByTag[row.Name],
 		})
 	}
 	payload := tagListJSON{Name: name, Tags: tags}

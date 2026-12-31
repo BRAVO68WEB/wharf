@@ -1,3 +1,10 @@
+const count = new Intl.NumberFormat('en-US')
+
+export function formatCount(n: number | undefined): string {
+  if (n == null || !Number.isFinite(n) || n < 0) return '0'
+  return count.format(n)
+}
+
 const when = new Intl.DateTimeFormat('en-US', {
   month: 'long',
   day: 'numeric',

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { api, guard, loadSession, type Repo, type RepoList } from '../api'
-import { formatBytes, formatWhen, pageCount, pullCommand, repoPath, shortDigest } from '../format'
+import { formatBytes, formatCount, formatWhen, pageCount, pullCommand, repoPath, shortDigest } from '../format'
 import { CopyButton } from '../ui'
 
 export type CatalogData = RepoList & { signedIn: boolean }
@@ -92,6 +92,7 @@ export function Catalog() {
                 <th>Name</th>
                 <th>Last updated</th>
                 <th>Tags</th>
+                <th>Pulls</th>
                 <th>Size</th>
                 <th>Digest</th>
                 {data.signedIn ? <th>Publish</th> : null}
@@ -119,6 +120,10 @@ export function Catalog() {
                     <time dateTime={repo.updatedAt}>{formatWhen(repo.updatedAt)}</time>
                   </td>
                   <td data-label="Tags">{repo.tagCount}</td>
+                  <td data-label="Pulls">
+                    {formatCount(repo.pulls)}
+                    {repo.pulls30d > 0 ? <span className="pull-sub">{formatCount(repo.pulls30d)} in 30d</span> : null}
+                  </td>
                   <td data-label="Size">{formatBytes(repo.sizeBytes)}</td>
                   <td data-label="Digest">
                     {repo.digest ? (

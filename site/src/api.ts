@@ -16,6 +16,8 @@ export type Repo = {
   published: boolean
   latestTag?: string
   pullHost?: string
+  pulls: number
+  pulls30d: number
 }
 
 export type RepoList = {
@@ -32,6 +34,29 @@ export type Tag = {
   digest: string
   size: number
   updatedAt: string
+  pulls: number
+}
+
+export type PullDay = {
+  day: string
+  pulls: number
+}
+
+export type TagPull = {
+  name: string
+  pulls: number
+}
+
+export type RepoAnalytics = {
+  name: string
+  pulls: number
+  tagPulls: number
+  digestPulls: number
+  pulls7d: number
+  pulls30d: number
+  egressBytes: number
+  days: PullDay[]
+  tags: TagPull[]
 }
 
 export type TagList = {

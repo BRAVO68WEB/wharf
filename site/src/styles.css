@@ -671,6 +671,44 @@ button:disabled {
   font-weight: 500;
 }
 
+.stat .detail,
+.pull-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.pull-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 96px;
+  padding: 8px 16px 0;
+}
+
+.pull-chart span {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 1px;
+  background: var(--line);
+  border-radius: 2px 2px 0 0;
+}
+
+.pull-chart span[data-on='true'] {
+  background: var(--blue-fill);
+}
+
+.chart-caption {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  padding: 0 16px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

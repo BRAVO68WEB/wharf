@@ -7,14 +7,15 @@ import {
   requireSession,
   type ImageConfig,
   type Manifest,
+  type RepoAnalytics,
   type Tag,
   type TagList,
 } from '../api'
-import { decodeSplat, displayCommand, formatBytes, formatWhen, manifestPath, pullCommand, repoPath, shortDigest } from '../format'
+import { decodeSplat, displayCommand, formatBytes, formatCount, formatWhen, manifestPath, pullCommand, repoPath, shortDigest } from '../format'
 import { Chevron, CopyButton } from '../ui'
 
 export type RepoData =
-  | { kind: 'tags'; tags: TagList }
+  | { kind: 'tags'; tags: TagList; analytics: RepoAnalytics }
   | { kind: 'manifest'; manifest: Manifest }
 
 export async function repoLoader({ params }: LoaderFunctionArgs): Promise<RepoData> {
@@ -25,16 +26,91 @@ export async function repoLoader({ params }: LoaderFunctionArgs): Promise<RepoDa
     const manifest = await guard(api<Manifest>(`${repoAPI(name)}/manifests/${encodeURIComponent(digest)}`))
     return { kind: 'manifest', manifest }
   }
-  const tags = await guard(api<TagList>(repoAPI(name)))
-  return { kind: 'tags', tags }
+  const base = repoAPI(name)
+  const [tags, analytics] = await Promise.all([
+    guard(api<TagList>(base)),
+    guard(api<RepoAnalytics>(`${base}/analytics`)),
+  ])
+  return { kind: 'tags', tags, analytics }
 }
 
 export function RepoView({ data }: { data: RepoData }) {
   if (data.kind === 'manifest') return <ManifestView manifest={data.manifest} />
-  return <TagsView list={data.tags} />
+  return <TagsView list={data.tags} analytics={data.analytics} />
 }
 
-function TagsView({ list }: { list: TagList }) {
+function PullStats({ analytics }: { analytics: RepoAnalytics }) {
+  const days = analytics.days ?? []
+  const peak = days.reduce((max, day) => Math.max(max, day.pulls), 0)
+  const first = days[0]?.day
+  const last = days[days.length - 1]?.day
+  return (
+    <>
+      <section className="panel section" aria-label="Pulls and bandwidth">
+        <div className="stats">
+          <p className="stat">
+            <span>Total pulls</span>
+            <strong>{formatCount(analytics.pulls)}</strong>
+            {analytics.digestPulls > 0 ? (
+              <span className="detail">
+                {formatCount(analytics.tagPulls)} by tag · {formatCount(analytics.digestPulls)} by digest
+              </span>
+            ) : null}
+          </p>
+          <p className="stat">
+            <span>7 days</span>
+            <strong>{formatCount(analytics.pulls7d)}</strong>
+          </p>
+          <p className="stat">
+            <span>30 days</span>
+            <strong>{formatCount(analytics.pulls30d)}</strong>
+          </p>
+          <p className="stat">
+            <span>Egress</span>
+            <strong>{formatBytes(analytics.egressBytes)}</strong>
+          </p>
+        </div>
+      </section>
+      <section className="panel section">
+        <div className="section-head">
+          <h2>Pulls, 30 days</h2>
+        </div>
+        <div
+          className="pull-chart"
+          role="img"
+          aria-label={
+            peak === 0
+              ? 'No pulls in the last 30 days'
+              : `Daily pulls for the last 30 days, peak ${formatCount(peak)}`
+          }
+        >
+          {days.map((day) => (
+            <span
+              key={day.day}
+              data-on={day.pulls > 0 ? 'true' : 'false'}
+              title={`${day.day}: ${formatCount(day.pulls)}`}
+              style={{ height: barHeight(day.pulls, peak) }}
+            />
+          ))}
+        </div>
+        {first && last ? (
+          <p className="chart-caption">
+            <span>{first}</span>
+            <span>{last}</span>
+          </p>
+        ) : null}
+      </section>
+    </>
+  )
+}
+
+function barHeight(pulls: number, peak: number): string {
+  if (pulls <= 0 || peak <= 0) return '1px'
+  const pct = Math.max(8, Math.round((pulls / peak) * 100))
+  return `${pct}%`
+}
+
+function TagsView({ list, analytics }: { list: TagList; analytics: RepoAnalytics }) {
   return (
     <article>
       <p className="crumbs">
@@ -43,6 +119,7 @@ function TagsView({ list }: { list: TagList }) {
         <span>{list.name}</span>
       </p>
       <h1>{list.name}</h1>
+      <PullStats analytics={analytics} />
       <div className="tabs" role="tablist" aria-label="Repository">
         <span aria-current="page">Tags</span>
       </div>
@@ -57,6 +134,7 @@ function TagsView({ list }: { list: TagList }) {
               <tr>
                 <th>Tag</th>
                 <th>Last pushed</th>
+                <th>Pulls</th>
                 <th>Size</th>
                 <th>Digest</th>
                 <th>Actions</th>
@@ -176,6 +254,7 @@ function TagRow({ repo, tag, pullHost }: { repo: string; tag: Tag; pullHost?: st
       <td data-label="Last pushed">
         <time dateTime={tag.updatedAt}>{formatWhen(tag.updatedAt)}</time>
       </td>
+      <td data-label="Pulls">{formatCount(tag.pulls)}</td>
       <td data-label="Size">{formatBytes(tag.size)}</td>
       <td data-label="Digest">
         <span className="digest-cell">
